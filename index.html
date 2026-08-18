@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>年金不足額 補填シミュレーター</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-indigo-950 text-white min-h-screen p-4">
+  <div class="max-w-2xl mx-auto">
+    <h1 class="text-2xl font-bold text-center mb-2 text-indigo-300">年金不足額 補填シミュレーター</h1>
+    <p class="text-center text-gray-400 text-sm mb-8">iDeCo・NISA積立で年金不足をカバーする計画を立てよう（65歳受給開始前提）</p>
+
+    <!-- 入力フォーム -->
+    <div class="bg-indigo-900 rounded-xl p-6 mb-6">
+      <h2 class="text-base font-semibold mb-4 text-indigo-200">基本情報</h2>
+      <div class="space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="pension-amount" class="block text-sm text-gray-400 mb-1">予想年金受給額（月額・円）</label>
+            <input id="pension-amount" type="number" min="0" placeholder="例: 150000" class="w-full bg-indigo-800 border border-indigo-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-indigo-300" aria-label="予想年金受給額月額">
+          </div>
+          <div>
+            <label for="living-cost" class="block text-sm text-gray-400 mb-1">老後月間生活費（円）</label>
+            <input id="living-cost" type="number" min="0" placeholder="例: 250000" class="w-full bg-indigo-800 border border-indigo-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-indigo-300" aria-label="老後月間生活費">
+          </div>
+          <div>
+            <label for="retire-age" class="block text-sm text-gray-400 mb-1">現在の年齢（歳）</label>
+            <input id="retire-age" type="number" min="20" max="64" placeholder="例: 40" class="w-full bg-indigo-800 border border-indigo-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-indigo-300" aria-label="現在の年齢">
+          </div>
+          <div>
+            <label for="life-expectancy" class="block text-sm text-gray-400 mb-1">想定寿命（歳）</label>
+            <input id="life-expectancy" type="number" min="66" max="120" value="90" class="w-full bg-indigo-800 border border-indigo-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-indigo-300" aria-label="想定寿命">
+          </div>
+        </div>
+        <div>
+          <label for="yield-rate" class="block text-sm text-gray-400 mb-1">想定年利回り（%）</label>
+          <div class="flex items-center gap-3">
+            <input id="yield-rate" type="range" min="0" max="10" step="0.1" value="4" oninput="document.getElementById('yield-display').textContent=this.value+'%'" class="flex-1 accent-indigo-400" aria-label="想定年利回り">
+            <span id="yield-display" class="w-16 text-right font-bold text-indigo-300">4%</span>
+          </div>
+          <div class="flex justify-between text-xs text-gray-500 mt-1">
+            <span>0% (定期預金相当)</span><span>5% (長期投資目安)</span><span>10%</span>
+          </div>
+        </div>
+      </div>
+      <button onclick="calculate()" aria-label="シミュレーション開始" class="mt-5 w-full bg-indigo-400 hover:bg-indigo-300 text-black font-bold py-2.5 rounded-lg transition">シミュレーション開始</button>
+    </div>
+
+    <!-- 結果 -->
+    <div id="result" class="hidden space-y-4">
+      <!-- 不足額サマリ -->
+      <div class="bg-indigo-900 rounded-xl p-5">
+        <h3 class="font-semibold text-indigo-200 mb-4">不足額の計算結果</h3>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
+          <div class="bg-indigo-800 rounded-lg p-4">
+            <div class="text-xs text-gray-400">毎月の不足額</div>
+            <div id="monthly-gap" class="text-xl font-bold text-red-400 mt-1"></div>
+          </div>
+          <div class="bg-indigo-800 rounded-lg p-4">
+            <div class="text-xs text-gray-400">老後期間</div>
+            <div id="retirement-years" class="text-xl font-bold text-white mt-1"></div>
+          </div>
+          <div class="bg-indigo-800 rounded-lg p-4">
+            <div class="text-xs text-gray-400">総不足額（名目）</div>
+            <div id="total-gap" class="text-xl font-bold text-red-400 mt-1"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 積立計画 -->
+      <div class="bg-indigo-900 rounded-xl p-5">
+        <h3 class="font-semibold text-indigo-200 mb-4">iDeCo・NISA 積立計画</h3>
+        <div id="investment-plan" class="space-y-3 text-sm"></div>
+      </div>
+
+      <!-- ビジュアル比較 -->
+      <div class="bg-indigo-900 rounded-xl p-5">
+        <h3 class="font-semibold text-indigo-200 mb-4">年金 vs 生活費（月額比較）</h3>
+        <div id="bar-chart" class="space-y-3"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function escapeHtml(str) {
+      return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');
+    }
+
+    function formatYen(n) {
+      return '¥' + new Intl.NumberFormat('ja-JP').format(Math.round(Math.abs(n)));
+    }
+
+    function calculate() {
+      const pension = parseFloat(document.getElementById('pension-amount').value) || 0;
+      const living = parseFloat(document.getElementById('living-cost').value) || 0;
+      const currentAge = parseInt(document.getElementById('retire-age').value) || 40;
+      const lifeExpectancy = parseInt(document.getElementById('life-expectancy').value) || 90;
+      const yieldRate = parseFloat(document.getElementById('yield-rate').value) / 100;
+
+      if (living === 0 || currentAge >= 65) {
+        alert('老後月間生活費と現在の年齢（65歳未満）を入力してください');
+        return;
+      }
+
+      const retireAge = 65;
+      const retirementYears = Math.max(0, lifeExpectancy - retireAge);
+      const monthlyGap = Math.max(0, living - pension);
+      const totalGapNominal = monthlyGap * 12 * retirementYears;
+      const yearsToRetire = retireAge - currentAge;
+
+      document.getElementById('monthly-gap').textContent = monthlyGap > 0 ? formatYen(monthlyGap) + ' / 月' : '不足なし';
+      document.getElementById('retirement-years').textContent = retirementYears + ' 年間';
+      document.getElementById('total-gap').textContent = formatYen(totalGapNominal);
+
+      // 積立計算 (PMT公式: 目標額を積立で達成するための月払い)
+      // FV = PMT * [(1+r)^n - 1] / r  →  PMT = FV * r / [(1+r)^n - 1]
+      const planEl = document.getElementById('investment-plan');
+      let planHtml = '';
+
+      if (monthlyGap === 0) {
+        planHtml = '<div class="text-green-400 font-semibold">年金で生活費を賄えています！追加積立は不要です。</div>';
+      } else {
+        const n = yearsToRetire * 12; // 積立月数
+        const r = yieldRate / 12; // 月利
+
+        let requiredMonthly = 0;
+        if (r > 0 && n > 0) {
+          requiredMonthly = totalGapNominal * r / (Math.pow(1 + r, n) - 1);
+        } else if (n > 0) {
+          requiredMonthly = totalGapNominal / n;
+        }
+
+        planHtml += `
+          <div class="bg-indigo-800 rounded-lg p-3 border border-indigo-600">
+            <div class="text-indigo-300 font-semibold mb-2">積立に関する情報</div>
+            <div class="flex justify-between py-1 border-b border-indigo-700">
+              <span class="text-gray-400">積立期間</span>
+              <span class="font-semibold">${yearsToRetire} 年間（${n} ヶ月）</span>
+            </div>
+            <div class="flex justify-between py-1 border-b border-indigo-700">
+              <span class="text-gray-400">必要積立月額</span>
+              <span class="font-bold text-yellow-300 text-base">${formatYen(requiredMonthly)} / 月</span>
+            </div>
+            <div class="flex justify-between py-1 border-b border-indigo-700">
+              <span class="text-gray-400">想定年利回り</span>
+              <span class="font-semibold text-indigo-300">${document.getElementById('yield-rate').value}%</span>
+            </div>
+            <div class="flex justify-between py-1">
+              <span class="text-gray-400">積立総額（元本）</span>
+              <span class="font-semibold">${formatYen(requiredMonthly * n)}</span>
+            </div>
+          </div>
+          <div class="text-xs text-gray-500 mt-2">※ iDeCo（年額27.6万円上限・自営業68.4万円）、つみたてNISA（年額40万円）の枠内かご確認ください。</div>
+        `;
+      }
+      planEl.innerHTML = planHtml;
+
+      // バーチャート
+      const max = Math.max(pension, living);
+      const barEl = document.getElementById('bar-chart');
+      barEl.innerHTML = `
+        <div>
+          <div class="flex justify-between text-xs text-gray-400 mb-1">
+            <span>年金受給額</span><span>${formatYen(pension)}/月</span>
+          </div>
+          <div class="w-full bg-indigo-800 rounded-full h-6">
+            <div class="h-6 bg-blue-400 rounded-full flex items-center pl-2 text-xs font-bold text-black" style="width:${max > 0 ? (pension/max*100).toFixed(1) : 0}%">${max > 0 ? (pension/max*100).toFixed(0)+'%' : ''}</div>
+          </div>
+        </div>
+        <div>
+          <div class="flex justify-between text-xs text-gray-400 mb-1">
+            <span>老後月間生活費</span><span>${formatYen(living)}/月</span>
+          </div>
+          <div class="w-full bg-indigo-800 rounded-full h-6">
+            <div class="h-6 bg-red-400 rounded-full flex items-center pl-2 text-xs font-bold text-black" style="width:${max > 0 ? (living/max*100).toFixed(1) : 0}%">${max > 0 ? (living/max*100).toFixed(0)+'%' : ''}</div>
+          </div>
+        </div>
+        <div class="text-xs text-gray-500 mt-2">差額（月額不足）: ${monthlyGap > 0 ? formatYen(monthlyGap) : 'なし'}</div>
+      `;
+
+      document.getElementById('result').classList.remove('hidden');
+    }
+  </script>
+</body>
+</html>
